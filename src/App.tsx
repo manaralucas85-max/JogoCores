@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PanelRightClose, PanelRightOpen, Play, Square, Video } from 'lucide-react';
+import { Monitor, PanelRightClose, PanelRightOpen, Play, Smartphone, Square, Video } from 'lucide-react';
 import { ControlPanel } from './components/ControlPanel';
 import { GameEngine } from './game/GameEngine';
 import { DEFAULT_PLAYERS, DEFAULT_SETTINGS, STAGE_HEIGHT, STAGE_WIDTH } from './game/GameConfig';
-import { AvatarId, GameSettings, GameSnapshot } from './game/types';
+import { SeoGenerator } from './game/SeoGenerator';
+import { AvatarId, GameSettings, GameSnapshot, StageFormat } from './game/types';
 import { RecordedClip, VideoRecorder } from './game/VideoRecorder';
 
 function createInitialSnapshot(): GameSnapshot {
@@ -48,6 +49,23 @@ export default function App() {
   const [autoRecordMatch, setAutoRecordMatch] = useState(true);
 
   const detectedFormat = useMemo(() => VideoRecorder.detectSupportedFormat(), []);
+  const isSquare = snapshot.settings.stageFormat === 'instagram2p';
+
+  // Dynamic canonical link for SEO best practices
+  useEffect(() => {
+    try {
+      const canonicalUrl = window.location.origin + window.location.pathname;
+      let link = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+      if (!link) {
+        link = document.createElement('link');
+        link.rel = 'canonical';
+        document.head.appendChild(link);
+      }
+      link.href = canonicalUrl;
+    } catch {
+      // ignore in restricted environments
+    }
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -60,7 +78,6 @@ export default function App() {
       setSnapshot(snap);
     });
 
-    // Wait briefly for Google Fonts to load before rendering initial frames
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(() => {
         engine.startLoop();
@@ -79,14 +96,12 @@ export default function App() {
     };
   }, []);
 
-  // Revoke previous object URL when replaced
   useEffect(() => {
     return () => {
       if (lastClip) URL.revokeObjectURL(lastClip.url);
     };
   }, [lastClip]);
 
-  // Update recording timer
   useEffect(() => {
     if (!isRecording) return;
     const id = window.setInterval(() => {
@@ -114,7 +129,6 @@ export default function App() {
     }
   }, []);
 
-  // Auto-stop recording ~4 seconds after victory screen appears so the finale is captured!
   useEffect(() => {
     if (isRecording && autoRecordMatch && snapshot.phase === 'VICTORY') {
       if (victoryStopTimeoutRef.current === null) {
@@ -133,8 +147,9 @@ export default function App() {
     setRecordError(null);
     try {
       const audioStream = engine.getAudioStream();
+      const seo = SeoGenerator.generate(engine.getSnapshot(), 0);
       engine.setRecordingFlag(true);
-      recorderRef.current.start(canvas, audioStream, engine.getSettings().fps);
+      recorderRef.current.start(canvas, audioStream, engine.getSettings().fps, seo.filenameSlug);
       setIsRecording(true);
       setRecordElapsedSec(0);
 
@@ -147,6 +162,22 @@ export default function App() {
       setRecordError(err instanceof Error ? err.message : 'Não foi possível iniciar a gravação.');
     }
   }, [autoRecordMatch]);
+
+  const handleDownloadCoverPng = useCallback(() => {
+    const canvas = canvasRef.current;
+    const engine = engineRef.current;
+    if (!canvas || !engine) return;
+    try {
+      const seo = SeoGenerator.generate(engine.getSnapshot(), 0);
+      const dataUrl = canvas.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = `capa-${seo.filenameSlug}.png`;
+      a.click();
+    } catch {
+      // noop
+    }
+  }, []);
 
   const handleStartMatch = useCallback((regenerate: boolean) => {
     engineRef.current?.startMatch(regenerate);
@@ -176,6 +207,10 @@ export default function App() {
     engineRef.current?.updateSettings(partial);
   }, []);
 
+  const handleSetStageFormat = useCallback((format: StageFormat) => {
+    engineRef.current?.setStageFormat(format);
+  }, []);
+
   const handleSetPlayerName = useCallback((id: number, name: string) => {
     engineRef.current?.setPlayerName(id, name);
   }, []);
@@ -195,12 +230,14 @@ export default function App() {
     }
   }, [snapshot.settings.mode]);
 
-  // Escape exits clean recording mode
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && cleanMode) {
         handleExitCleanMode();
-      } else if (e.key === ' ' && (e.target as HTMLElement)?.tagName !== 'INPUT') {
+      } else if (
+        e.key === ' ' &&
+        !['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)
+      ) {
         e.preventDefault();
         if (snapshot.phase === 'INTRO' || snapshot.phase === 'VICTORY') {
           handleStartMatch(snapshot.phase === 'VICTORY');
@@ -215,21 +252,36 @@ export default function App() {
 
   return (
     <div className="h-screen w-screen bg-[#141923] text-slate-100 flex flex-col overflow-hidden select-none">
-      {/* Slim 3-zone top bar (hidden in Clean Recording Mode) */}
+      {/* Slim 3-zone top bar */}
       {!cleanMode && (
-        <header className="h-14 shrink-0 px-5 border-b border-slate-700/60 bg-[#181F2C] flex items-center justify-between gap-8">
+        <header className="h-14 shrink-0 px-5 border-b border-slate-700/60 bg-[#181F2C] flex items-center justify-between gap-6">
           <div className="font-display text-lg font-bold tracking-tight text-amber-400 whitespace-nowrap shrink-0">
             Batalha dos Números e Cores
           </div>
 
-          <div className="hidden md:flex items-center gap-4 text-xs font-semibold text-slate-400">
-            <span className="whitespace-nowrap shrink-0">1920 × 1080</span>
-            <span aria-hidden="true">·</span>
-            <span className="whitespace-nowrap shrink-0 font-mono tabular-nums">
-              {snapshot.settings.fps} FPS
-            </span>
-            <span aria-hidden="true">·</span>
-            <span className="whitespace-nowrap shrink-0">{detectedFormat.label}</span>
+          <div className="hidden md:flex items-center gap-1 p-1 bg-[#121722] rounded-lg shrink-0">
+            <button
+              type="button"
+              disabled={isRecording}
+              onClick={() => handleSetStageFormat('youtube4p')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
+                !isSquare ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Monitor className="w-3.5 h-3.5" />
+              YouTube 16:9 (4J)
+            </button>
+            <button
+              type="button"
+              disabled={isRecording}
+              onClick={() => handleSetStageFormat('instagram2p')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
+                isSquare ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+              Instagram 1:1 (2J)
+            </button>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -255,7 +307,7 @@ export default function App() {
         </header>
       )}
 
-      {/* Main Workspace: Dedicated 1920x1080 Stage + Separated Production Panel */}
+      {/* Main Workspace */}
       <main className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
         <div
           className={`flex-1 min-w-0 min-h-0 flex items-center justify-center relative bg-[#0F141E] ${
@@ -267,27 +319,29 @@ export default function App() {
             }
           }}
         >
-          {/* Aspect-locked 16:9 canvas monitor */}
           <div className="relative w-full h-full flex items-center justify-center">
             <canvas
               ref={canvasRef}
               width={STAGE_WIDTH}
               height={STAGE_HEIGHT}
-              className={`max-w-full max-h-full aspect-video block bg-sky-500 ${
+              className={`max-w-full max-h-full block bg-sky-500 ${
+                isSquare ? 'aspect-square' : 'aspect-video'
+              } ${
                 cleanMode ? 'cursor-none' : 'rounded-xl shadow-2xl ring-1 ring-white/10'
               }`}
               style={{ width: 'auto', height: 'auto' }}
             />
 
-            {/* Clickable Play / Replay affordance on top of Intro or Victory (never rendered into canvas/video!) */}
             {!cleanMode && !isRecording && snapshot.phase === 'INTRO' && (
               <button
                 type="button"
                 onClick={() => handleStartMatch(false)}
-                className="absolute bottom-[10%] left-1/2 -translate-x-1/2 flex items-center gap-2.5 px-8 py-3.5 rounded-2xl bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 font-display font-bold text-xl shadow-[0_8px_0_#b45309,0_14px_28px_rgba(0,0,0,0.35)] transition-all cursor-pointer whitespace-nowrap"
+                className={`absolute ${
+                  isSquare ? 'bottom-[4.5%]' : 'bottom-[10%]'
+                } left-1/2 -translate-x-1/2 flex items-center gap-2.5 px-8 py-3.5 rounded-2xl bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 font-display font-bold text-xl shadow-[0_8px_0_#b45309,0_14px_28px_rgba(0,0,0,0.35)] transition-all cursor-pointer whitespace-nowrap`}
               >
                 <Play className="w-6 h-6 fill-current" />
-                Começar Batalha!
+                {isSquare ? 'Iniciar Duelo!' : 'Começar Batalha!'}
               </button>
             )}
 
@@ -302,7 +356,6 @@ export default function App() {
               </button>
             )}
 
-            {/* Discreet corner exit button only while hovering in Clean Recording Mode */}
             {cleanMode && (
               <div className="fixed top-3 right-3 z-50 opacity-0 hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-2">
                 {!isRecording ? (
@@ -345,7 +398,6 @@ export default function App() {
           </div>
         </div>
 
-        {/* Separated Production Control Panel */}
         {!cleanMode && panelOpen && (
           <ControlPanel
             snapshot={snapshot}
@@ -363,11 +415,13 @@ export default function App() {
             onAdvanceManual={handleAdvanceManual}
             onReturnIntro={handleReturnIntro}
             onUpdateSettings={handleUpdateSettings}
+            onSetStageFormat={handleSetStageFormat}
             onSetPlayerName={handleSetPlayerName}
             onSetPlayerAvatar={handleSetPlayerAvatar}
             onStartRecording={handleStartRecording}
             onStopRecording={handleStopRecording}
             onEnterCleanRecordingView={handleEnterCleanMode}
+            onDownloadCoverPng={handleDownloadCoverPng}
           />
         )}
       </main>

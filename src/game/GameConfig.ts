@@ -214,10 +214,11 @@ export const DEFAULT_SETTINGS: GameSettings = {
   volume: 0.72,
   theme: 'solar',
   mode: 'auto',
+  stageFormat: 'youtube4p',
   fps: 60,
 };
 
-// Symmetrical 1920x1080 layout geometry
+// Symmetrical 1920x1080 layout geometry (YouTube Kids 4 Players)
 export const LAYOUT = {
   header: { x: 260, y: 18, w: 1400, h: 102 } as Rect,
   deckCenter: { x: 960, y: 505 },
@@ -230,3 +231,23 @@ export const LAYOUT = {
     { x: 1178, y: 534, w: 696, h: 356 } as Rect, // P4 Bottom Right
   ],
 };
+
+// Dedicated 1080x1080 Square layout geometry (Instagram Duel 2 Players)
+export const SQUARE_WIDTH = 1080;
+export const SQUARE_HEIGHT = 1080;
+
+export const SQUARE_LAYOUT = {
+  header: { x: 44, y: 18, w: 992, h: 78 } as Rect,
+  deckCenter: { x: 540, y: 526 },
+  historyDock: { x: 44, y: 958, w: 992, h: 104 } as Rect,
+  playerBoards: [
+    { x: 76, y: 112, w: 928, h: 262 } as Rect, // P1 Top
+    { x: 76, y: 676, w: 928, h: 262 } as Rect, // P2 Bottom
+  ],
+};
+
+export function getStageDimensions(format: 'youtube4p' | 'instagram2p'): { w: number; h: number } {
+  return format === 'instagram2p'
+    ? { w: SQUARE_WIDTH, h: SQUARE_HEIGHT }
+    : { w: STAGE_WIDTH, h: STAGE_HEIGHT };
+}

@@ -7,17 +7,27 @@ export interface CameraState {
 }
 
 export class CameraController {
+  private stageW = STAGE_WIDTH;
+  private stageH = STAGE_HEIGHT;
+  private deckY = 500;
   private current: CameraState = { x: STAGE_WIDTH / 2, y: STAGE_HEIGHT / 2, zoom: 1 };
   private target: CameraState = { x: STAGE_WIDTH / 2, y: STAGE_HEIGHT / 2, zoom: 1 };
   private shakeTime = 0;
   private shakeMagnitude = 0;
 
+  public setStageSize(w: number, h: number, deckY = h / 2): void {
+    this.stageW = w;
+    this.stageH = h;
+    this.deckY = deckY;
+    this.resetImmediate();
+  }
+
   public focusOverview(): void {
-    this.target = { x: STAGE_WIDTH / 2, y: STAGE_HEIGHT / 2, zoom: 1.0 };
+    this.target = { x: this.stageW / 2, y: this.stageH / 2, zoom: 1.0 };
   }
 
   public focusDeck(): void {
-    this.target = { x: STAGE_WIDTH / 2, y: 500, zoom: 1.12 };
+    this.target = { x: this.stageW / 2, y: this.deckY, zoom: this.stageW === this.stageH ? 1.06 : 1.12 };
   }
 
   public focusPoint(x: number, y: number, zoom = 1.08): void {
@@ -49,14 +59,14 @@ export class CameraController {
       sy = (Math.random() * 2 - 1) * Math.min(power, this.shakeMagnitude);
     }
 
-    ctx.translate(STAGE_WIDTH / 2 + sx, STAGE_HEIGHT / 2 + sy);
+    ctx.translate(this.stageW / 2 + sx, this.stageH / 2 + sy);
     ctx.scale(this.current.zoom, this.current.zoom);
     ctx.translate(-this.current.x, -this.current.y);
   }
 
   public resetImmediate(): void {
-    this.current = { x: STAGE_WIDTH / 2, y: STAGE_HEIGHT / 2, zoom: 1 };
-    this.target = { x: STAGE_WIDTH / 2, y: STAGE_HEIGHT / 2, zoom: 1 };
+    this.current = { x: this.stageW / 2, y: this.stageH / 2, zoom: 1 };
+    this.target = { x: this.stageW / 2, y: this.stageH / 2, zoom: 1 };
     this.shakeTime = 0;
   }
 }

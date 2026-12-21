@@ -5,6 +5,7 @@ import { AvatarId, Player } from './types';
 
 export class PlayerManager {
   private players: Player[] = [];
+  private activeCount = 4;
 
   constructor() {
     this.players = DEFAULT_PLAYERS.map((cfg, idx) => ({
@@ -25,7 +26,19 @@ export class PlayerManager {
     this.regenerateBoards();
   }
 
+  public setActiveCount(count: 2 | 4): void {
+    this.activeCount = count;
+  }
+
+  public getActiveCount(): number {
+    return this.activeCount;
+  }
+
   public getPlayers(): Player[] {
+    return this.players.slice(0, this.activeCount);
+  }
+
+  public getAllPlayers(): Player[] {
     return this.players;
   }
 

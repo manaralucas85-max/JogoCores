@@ -19,6 +19,7 @@ export class VideoRecorder {
   private chunks: Blob[] = [];
   private startedAt = 0;
   private activeFormat: RecordingFormat | null = null;
+  private activeFilePrefix = 'batalha-numeros-cores-1080p';
   private recording = false;
 
   /**
@@ -55,7 +56,12 @@ export class VideoRecorder {
     return Math.max(0, (performance.now() - this.startedAt) / 1000);
   }
 
-  public start(canvas: HTMLCanvasElement, audioStream: MediaStream | null, fps: 30 | 60 = 60): RecordingFormat {
+  public start(
+    canvas: HTMLCanvasElement,
+    audioStream: MediaStream | null,
+    fps: 30 | 60 = 60,
+    filePrefix = 'batalha-numeros-cores-1080p'
+  ): RecordingFormat {
     if (this.recording) {
       throw new Error('Gravação já está em andamento.');
     }
@@ -76,6 +82,7 @@ export class VideoRecorder {
     const combined = new MediaStream(tracks);
     this.chunks = [];
     this.activeFormat = format;
+    this.activeFilePrefix = filePrefix;
 
     const options: MediaRecorderOptions = {
       videoBitsPerSecond: fps === 60 ? 10_000_000 : 6_500_000,
@@ -105,6 +112,7 @@ export class VideoRecorder {
       }
 
       const format = this.activeFormat;
+      const prefix = this.activeFilePrefix || 'batalha-numeros-cores-1080p';
       const durationSec = Math.max(0.5, (performance.now() - this.startedAt) / 1000);
       const recorder = this.mediaRecorder;
 
@@ -112,7 +120,7 @@ export class VideoRecorder {
         const blob = new Blob(this.chunks, { type: format.mimeType });
         const url = URL.createObjectURL(blob);
         const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-        const filename = `batalha-numeros-cores-1080p-${stamp}.${format.extension}`;
+        const filename = `${prefix}-${stamp}.${format.extension}`;
         this.chunks = [];
         this.recording = false;
         this.mediaRecorder = null;

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Play,
   Pause,
@@ -19,9 +19,22 @@ import {
   Palette,
   Users,
   SlidersHorizontal,
+  Search,
+  RefreshCw,
+  Image as ImageIcon,
+  Monitor,
+  Smartphone,
 } from 'lucide-react';
 import { AVATAR_LIST, THEMES } from '../game/GameConfig';
-import { AvatarId, ExecutionMode, GameSettings, GameSnapshot, ThemeId } from '../game/types';
+import { SeoGenerator } from '../game/SeoGenerator';
+import {
+  AvatarId,
+  ExecutionMode,
+  GameSettings,
+  GameSnapshot,
+  StageFormat,
+  ThemeId,
+} from '../game/types';
 import { RecordedClip, RecordingFormat } from '../game/VideoRecorder';
 
 interface ControlPanelProps {
@@ -40,14 +53,16 @@ interface ControlPanelProps {
   onAdvanceManual: () => void;
   onReturnIntro: () => void;
   onUpdateSettings: (partial: Partial<GameSettings>) => void;
+  onSetStageFormat: (format: StageFormat) => void;
   onSetPlayerName: (id: number, name: string) => void;
   onSetPlayerAvatar: (id: number, avatar: AvatarId) => void;
   onStartRecording: () => void;
   onStopRecording: () => void;
   onEnterCleanRecordingView: () => void;
+  onDownloadCoverPng: () => void;
 }
 
-type PanelTab = 'play' | 'players' | 'video';
+type PanelTab = 'play' | 'players' | 'seo' | 'video';
 
 export const ControlPanel: React.FC<ControlPanelProps> = ({
   snapshot,
@@ -65,17 +80,34 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   onAdvanceManual,
   onReturnIntro,
   onUpdateSettings,
+  onSetStageFormat,
   onSetPlayerName,
   onSetPlayerAvatar,
   onStartRecording,
   onStopRecording,
   onEnterCleanRecordingView,
+  onDownloadCoverPng,
 }) => {
   const [tab, setTab] = useState<PanelTab>('play');
-  const [copiedFfmpeg, setCopiedFfmpeg] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [seoVariant, setSeoVariant] = useState(0);
 
   const { settings, phase, paused } = snapshot;
   const isActive = phase !== 'INTRO' && phase !== 'VICTORY';
+  const isSquare = settings.stageFormat === 'instagram2p';
+
+  const seoPack = useMemo(
+    () => SeoGenerator.generate(snapshot, seoVariant),
+    [snapshot, seoVariant]
+  );
+
+  const copyText = (key: string, value: string) => {
+    navigator.clipboard?.writeText(value).catch(() => {});
+    setCopiedKey(key);
+    window.setTimeout(() => {
+      setCopiedKey((curr) => (curr === key ? null : curr));
+    }, 1700);
+  };
 
   const formatTimer = (sec: number) => {
     const mins = Math.floor(sec / 60);
@@ -88,13 +120,6 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   const ffmpegCmd = lastClip
     ? `ffmpeg -i "${lastClip.filename}" -c:v libx264 -pix_fmt yuv420p -c:a aac "${lastClip.filename.replace('.webm', '.mp4')}"`
     : '';
-
-  const copyFfmpeg = () => {
-    if (!ffmpegCmd) return;
-    navigator.clipboard?.writeText(ffmpegCmd).catch(() => {});
-    setCopiedFfmpeg(true);
-    window.setTimeout(() => setCopiedFfmpeg(false), 1800);
-  };
 
   const modes: Array<{ id: ExecutionMode; label: string }> = [
     { id: 'auto', label: 'Automático' },
@@ -112,15 +137,55 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
     }
   };
 
+  const CopyField: React.FC<{
+    fieldKey: string;
+    label: string;
+    value: string;
+    counter?: string;
+    multiline?: boolean;
+  }> = ({ fieldKey, label, value, counter, multiline }) => (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="font-bold text-slate-300">{label}</span>
+        <div className="flex items-center gap-2">
+          {counter && <span className="font-mono tabular-nums text-[11px] text-slate-400">{counter}</span>}
+          <button
+            type="button"
+            onClick={() => copyText(fieldKey, value)}
+            className="flex items-center gap-1 px-2 py-1 rounded bg-[#263042] hover:bg-[#313e54] text-[11px] font-bold text-slate-100 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            {copiedKey === fieldKey ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+            {copiedKey === fieldKey ? 'Copiado' : 'Copiar'}
+          </button>
+        </div>
+      </div>
+      {multiline ? (
+        <textarea
+          readOnly
+          value={value}
+          rows={4}
+          className="w-full px-3 py-2 rounded-lg bg-[#121722] border border-slate-700/70 text-[12px] text-slate-200 leading-relaxed resize-none focus:outline-none focus:border-amber-400 studio-scroll"
+        />
+      ) : (
+        <input
+          type="text"
+          readOnly
+          value={value}
+          className="w-full px-3 py-2 rounded-lg bg-[#121722] border border-slate-700/70 text-[12px] font-semibold text-slate-100 focus:outline-none focus:border-amber-400"
+        />
+      )}
+    </div>
+  );
+
   return (
-    <aside className="w-full lg:w-[360px] xl:w-[388px] shrink-0 bg-[#1B2230] border-t lg:border-t-0 lg:border-l border-slate-700/60 flex flex-col max-h-[48vh] lg:max-h-none lg:h-full overflow-hidden">
-      {/* Compact segmented tab selector */}
-      <div className="px-4 pt-4 pb-3 border-b border-slate-700/50">
-        <div className="grid grid-cols-3 gap-1 p-1 bg-[#121722] rounded-lg">
+    <aside className="w-full lg:w-[372px] xl:w-[404px] shrink-0 bg-[#1B2230] border-t lg:border-t-0 lg:border-l border-slate-700/60 flex flex-col max-h-[48vh] lg:max-h-none lg:h-full overflow-hidden">
+      {/* Compact 4-tab selector */}
+      <div className="px-4 pt-3.5 pb-3 border-b border-slate-700/50">
+        <div className="grid grid-cols-4 gap-1 p-1 bg-[#121722] rounded-lg">
           <button
             type="button"
             onClick={() => setTab('play')}
-            className={`flex items-center justify-center gap-1.5 py-2 text-xs font-bold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`flex items-center justify-center gap-1 py-2 text-[11px] font-bold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               tab === 'play' ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:text-white'
             }`}
           >
@@ -130,17 +195,27 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
           <button
             type="button"
             onClick={() => setTab('players')}
-            className={`flex items-center justify-center gap-1.5 py-2 text-xs font-bold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`flex items-center justify-center gap-1 py-2 text-[11px] font-bold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               tab === 'players' ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:text-white'
             }`}
           >
             <Users className="w-3.5 h-3.5" />
-            Jogadores
+            Jogad.
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('seo')}
+            className={`flex items-center justify-center gap-1 py-2 text-[11px] font-bold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              tab === 'seo' ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <Search className="w-3.5 h-3.5" />
+            SEO
           </button>
           <button
             type="button"
             onClick={() => setTab('video')}
-            className={`flex items-center justify-center gap-1.5 py-2 text-xs font-bold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`flex items-center justify-center gap-1 py-2 text-[11px] font-bold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               tab === 'video' ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:text-white'
             }`}
           >
@@ -154,6 +229,41 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
       <div className="flex-1 overflow-y-auto studio-scroll px-4 py-4 space-y-5">
         {tab === 'play' && (
           <>
+            {/* Format Switcher: YouTube 16:9 (4P) vs Instagram 1:1 (2P) */}
+            <section className="space-y-2">
+              <div className="text-xs font-bold text-slate-300">Formato e modo de batalha</div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  disabled={isRecording}
+                  onClick={() => onSetStageFormat('youtube4p')}
+                  className={`flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
+                    !isSquare
+                      ? 'bg-[#283347] border-amber-400 text-white'
+                      : 'bg-[#121722] border-slate-700/60 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Monitor className="w-3.5 h-3.5 shrink-0" />
+                  16:9 · 4 Jogadores
+                </button>
+                <button
+                  type="button"
+                  disabled={isRecording}
+                  onClick={() => onSetStageFormat('instagram2p')}
+                  className={`flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
+                    isSquare
+                      ? 'bg-[#283347] border-amber-400 text-white'
+                      : 'bg-[#121722] border-slate-700/60 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Smartphone className="w-3.5 h-3.5 shrink-0" />
+                  1:1 · Duelo (2)
+                </button>
+              </div>
+            </section>
+
+            <hr className="border-slate-700/50" />
+
             {/* Primary playback actions */}
             <section className="space-y-2.5">
               <div className="grid grid-cols-2 gap-2">
@@ -399,7 +509,9 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
         {tab === 'players' && (
           <section className="space-y-3">
             <p className="text-xs text-slate-400 leading-relaxed">
-              Personalize o nome e o mascote de cada jogador. Os tabuleiros garantem 5 cores diferentes por jogador e números de 1 a 5 (com repetição permitida).
+              {isSquare
+                ? 'Modo Duelo Quadrado (Instagram 1:1): dois participantes disputando simultaneamente.'
+                : 'Modo Batalha Completa (YouTube 16:9): quatro participantes disputando simultaneamente.'}
             </p>
             {snapshot.players.map((p) => (
               <div
@@ -447,12 +559,107 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
           </section>
         )}
 
+        {tab === 'seo' && (
+          <section className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs text-slate-300 font-bold">
+                Pacote SEO pronto ({isSquare ? 'Instagram 1:1' : 'YouTube 16:9'})
+              </div>
+              <button
+                type="button"
+                onClick={() => setSeoVariant((v) => v + 1)}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-extrabold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <RefreshCw className="w-3 h-3" />
+                Nova variação
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+              {seoPack.checks.map((c) => (
+                <div
+                  key={c.label}
+                  className="p-2 rounded-lg bg-[#121722] border border-slate-700/50 flex flex-col gap-0.5"
+                >
+                  <span className={`font-bold ${c.ok ? 'text-emerald-400' : 'text-amber-400'}`}>
+                    {c.ok ? '✓' : '•'} {c.detail}
+                  </span>
+                  <span className="text-slate-400 leading-tight">{c.label}</span>
+                </div>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={onDownloadCoverPng}
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <ImageIcon className="w-4 h-4" />
+              Baixar Capa / Thumbnail PNG ({isSquare ? '1080×1080' : '1920×1080'})
+            </button>
+
+            <hr className="border-slate-700/50" />
+
+            <CopyField
+              fieldKey="ytTitle"
+              label="Título YouTube Kids"
+              value={seoPack.youtubeTitle}
+              counter={`${seoPack.youtubeTitle.length}/60`}
+            />
+
+            <CopyField
+              fieldKey="ytDesc"
+              label="Descrição YouTube"
+              value={seoPack.youtubeDescription}
+              multiline
+            />
+
+            <CopyField
+              fieldKey="ytTags"
+              label="Tags YouTube"
+              value={seoPack.youtubeTags}
+              counter={`${seoPack.youtubeTags.length}/500`}
+              multiline
+            />
+
+            <hr className="border-slate-700/50" />
+
+            <CopyField
+              fieldKey="igCaption"
+              label="Legenda Instagram"
+              value={seoPack.instagramCaption}
+              multiline
+            />
+
+            <CopyField
+              fieldKey="igHash"
+              label="Hashtags Instagram"
+              value={seoPack.instagramHashtags}
+              multiline
+            />
+
+            <CopyField
+              fieldKey="altText"
+              label="Texto alternativo (acessibilidade)"
+              value={seoPack.altText}
+            />
+
+            <CopyField
+              fieldKey="slug"
+              label="Nome de arquivo SEO"
+              value={seoPack.filenameSlug}
+            />
+          </section>
+        )}
+
         {tab === 'video' && (
           <section className="space-y-4">
             <div className="space-y-2 text-xs text-slate-300 leading-relaxed">
               <div className="flex items-center justify-between">
                 <span className="text-slate-400">Resolução de captura</span>
-                <span className="font-mono tabular-nums font-bold text-white">1920 × 1080 (16:9)</span>
+                <span className="font-mono tabular-nums font-bold text-white">
+                  {isSquare ? '1080 × 1080 (1:1)' : '1920 × 1080 (16:9)'}
+                </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-slate-400">Formato nativo</span>
@@ -506,7 +713,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                 className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-sm transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Video className="w-4 h-4" />
-                Gravar Vídeo 1080p
+                {isSquare ? 'Gravar Duelo 1:1 (1080×1080)' : 'Gravar Vídeo 1080p (16:9)'}
               </button>
             ) : (
               <button
@@ -555,15 +762,15 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                 {lastClip.extension === 'webm' && (
                   <div className="space-y-1.5 pt-1">
                     <p className="text-[11px] text-slate-400 leading-relaxed">
-                      Seu navegador exportou em WebM nativo (sem simular MP4). Para converter para MP4 compatível com YouTube Kids:
+                      Exportado em WebM nativo. Para converter para MP4:
                     </p>
                     <button
                       type="button"
-                      onClick={copyFfmpeg}
+                      onClick={() => copyText('ffmpeg', ffmpegCmd)}
                       className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md bg-[#1B2230] hover:bg-[#263042] text-[11px] font-bold text-slate-200 transition-colors cursor-pointer"
                     >
-                      {copiedFfmpeg ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                      {copiedFfmpeg ? 'Comando FFmpeg copiado' : 'Copiar comando FFmpeg → MP4'}
+                      {copiedKey === 'ffmpeg' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                      {copiedKey === 'ffmpeg' ? 'Comando FFmpeg copiado' : 'Copiar comando FFmpeg → MP4'}
                     </button>
                   </div>
                 )}
@@ -571,13 +778,13 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
             )}
 
             <p className="text-[11px] text-slate-500 leading-relaxed">
-              Nota: a narração via síntese de voz do navegador toca nos alto-falantes e não é injetada na stream do Web Audio. Todos os efeitos sonoros e música de fundo são gravados diretamente no arquivo de vídeo.
+              Todos os efeitos sonoros e música de fundo são gravados diretamente no arquivo. A narração por voz do navegador toca apenas nos alto-falantes.
             </p>
           </section>
         )}
       </div>
 
-      {/* Footer status summary (clean unboxed text) */}
+      {/* Footer status summary */}
       <div className="px-4 py-2.5 border-t border-slate-700/50 text-[11px] text-slate-400 flex items-center justify-between gap-2">
         <span className="font-mono tabular-nums">
           Rodada {String(snapshot.round).padStart(2, '0')} · {snapshot.remainingCards}/{snapshot.totalCards} cartas
@@ -585,10 +792,10 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
         <span className="truncate font-bold text-slate-300">
           {snapshot.phase === 'INTRO' && 'Tela inicial'}
           {snapshot.phase === 'SHUFFLING' && 'Embaralhando'}
-          {snapshot.phase === 'IDLE_READY' && 'Pronto para sortear'}
+          {snapshot.phase === 'IDLE_READY' && 'Pronto'}
           {snapshot.phase === 'DRAWING' && 'Retirando carta'}
           {snapshot.phase === 'REVEALING' && 'Carta revelada'}
-          {snapshot.phase === 'CHECKING' && 'Conferindo tabuleiros'}
+          {snapshot.phase === 'CHECKING' && 'Conferindo'}
           {snapshot.phase === 'WAIT_NEXT' && 'Próxima rodada'}
           {snapshot.phase === 'VICTORY' && (snapshot.isTie ? 'Empate' : 'Vitória')}
         </span>

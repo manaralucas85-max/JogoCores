@@ -6,6 +6,8 @@ export type ThemeId = 'solar' | 'toyroom' | 'garden';
 
 export type ExecutionMode = 'auto' | 'demo' | 'manual' | 'recording';
 
+export type StageFormat = 'youtube4p' | 'instagram2p';
+
 export type GamePhase =
   | 'INTRO'
   | 'SHUFFLING'
@@ -106,6 +108,7 @@ export interface GameSettings {
   volume: number; // 0 to 1
   theme: ThemeId;
   mode: ExecutionMode;
+  stageFormat: StageFormat;
   fps: 30 | 60;
 }
 

@@ -1,6 +1,12 @@
 import { CameraController } from './CameraController';
 import { CardDeck } from './CardDeck';
-import { COLORS, DEFAULT_SETTINGS, LAYOUT, STAGE_WIDTH } from './GameConfig';
+import {
+  COLORS,
+  DEFAULT_SETTINGS,
+  getStageDimensions,
+  LAYOUT,
+  SQUARE_LAYOUT,
+} from './GameConfig';
 import { MatchChecker } from './MatchChecker';
 import { ParticleSystem } from './ParticleSystem';
 import { PlayerManager } from './PlayerManager';
@@ -15,6 +21,7 @@ import {
   GameSettings,
   GameSnapshot,
   HistoryEntry,
+  StageFormat,
   ThemeId,
 } from './types';
 
@@ -131,6 +138,30 @@ export class GameEngine {
 
   public setMode(mode: ExecutionMode): void {
     this.updateSettings({ mode });
+  }
+
+  public setStageFormat(stageFormat: StageFormat): void {
+    if (this.settings.stageFormat === stageFormat) return;
+    this.settings = { ...this.settings, stageFormat };
+    const dims = getStageDimensions(stageFormat);
+    this.canvas.width = dims.w;
+    this.canvas.height = dims.h;
+    const isSquare = stageFormat === 'instagram2p';
+    this.playerManager.setActiveCount(isSquare ? 2 : 4);
+    this.camera.setStageSize(dims.w, dims.h, isSquare ? SQUARE_LAYOUT.deckCenter.y : 500);
+    this.particles.clear();
+    this.cardDeck.reset();
+    this.playerManager.resetMarks();
+    this.history = [];
+    this.winners = [];
+    this.isTie = false;
+    this.lastMatchedPlayerIds = [];
+    this.currentCard = null;
+    this.round = 0;
+    this.paused = false;
+    this.missIndicator = 0;
+    this.enterPhase('INTRO');
+    this.emitSnapshot(true);
   }
 
   public setPlayerName(id: number, name: string): void {
@@ -288,16 +319,25 @@ export class GameEngine {
       this.sound.playMark();
       this.camera.triggerShake(7, 0.24);
 
+      const isSquare = this.settings.stageFormat === 'instagram2p';
       for (const m of matches) {
         this.playerManager.markSlot(m.playerId, m.slotIndex);
         matchedPlayerIds.push(m.playerId);
 
         const p = this.playerManager.getPlayer(m.playerId);
         if (p) {
-          const sx = p.quadrant.x + 28 + m.slotIndex * 131 + 58;
-          const sy = p.quadrant.y + 124 + 100;
+          let sx = 0;
+          let sy = 0;
+          if (isSquare) {
+            const rect = SQUARE_LAYOUT.playerBoards[m.playerId] || SQUARE_LAYOUT.playerBoards[0];
+            sx = rect.x + 28 + m.slotIndex * 178 + 80;
+            sy = rect.y + 92 + 74;
+          } else {
+            sx = p.quadrant.x + 28 + m.slotIndex * 131 + 58;
+            sy = p.quadrant.y + 124 + 100;
+          }
           this.particles.spawnStarBurst(sx, sy, 20);
-          this.particles.spawnFloatingText(sx, sy - 46, '+1 ★', '#FFD43B', 0.92);
+          this.particles.spawnFloatingText(sx, sy - 42, '+1 ★', '#FFD43B', 0.92);
         }
       }
 
@@ -311,11 +351,16 @@ export class GameEngine {
       if (matches.length === 1) {
         const winner = this.playerManager.getPlayer(matches[0].playerId);
         if (winner) {
-          this.camera.focusPoint(
-            winner.quadrant.x + winner.quadrant.w / 2,
-            winner.quadrant.y + winner.quadrant.h / 2,
-            1.05
-          );
+          if (isSquare) {
+            const rect = SQUARE_LAYOUT.playerBoards[winner.id] || SQUARE_LAYOUT.playerBoards[0];
+            this.camera.focusPoint(rect.x + rect.w / 2, rect.y + rect.h / 2, 1.04);
+          } else {
+            this.camera.focusPoint(
+              winner.quadrant.x + winner.quadrant.w / 2,
+              winner.quadrant.y + winner.quadrant.h / 2,
+              1.05
+            );
+          }
           this.sound.speak(`${winner.name} acertou!`);
         }
       } else {
@@ -358,7 +403,8 @@ export class GameEngine {
     this.winners = winnerIds;
     this.isTie = winnerIds.length > 1;
     this.sound.playVictory();
-    this.particles.spawnConfettiRain(STAGE_WIDTH, 110);
+    const dims = getStageDimensions(this.settings.stageFormat);
+    this.particles.spawnConfettiRain(dims.w, 100);
     this.confettiTimer = 0;
 
     for (const p of this.playerManager.getPlayers()) {
@@ -435,8 +481,9 @@ export class GameEngine {
       if (!this.revealSoundPlayed && this.currentCard) {
         this.revealSoundPlayed = true;
         const col = COLORS[this.currentCard.color];
+        const dc = this.settings.stageFormat === 'instagram2p' ? SQUARE_LAYOUT.deckCenter : LAYOUT.deckCenter;
         this.sound.playReveal();
-        this.particles.spawnBurst(LAYOUT.deckCenter.x, LAYOUT.deckCenter.y - 24, col.fill, 26);
+        this.particles.spawnBurst(dc.x, dc.y - 20, col.fill, 26);
         this.sound.speak(`${this.currentCard.number} ${col.label.toLowerCase()}!`);
       }
       this.cardFocusScale = 1 + Math.sin(this.phaseTime * 5) * 0.03;
@@ -467,7 +514,8 @@ export class GameEngine {
       this.confettiTimer += rawDt;
       if (this.confettiTimer >= 0.32) {
         this.confettiTimer = 0;
-        this.particles.spawnConfettiRain(STAGE_WIDTH, 16);
+        const dims = getStageDimensions(this.settings.stageFormat);
+        this.particles.spawnConfettiRain(dims.w, 16);
       }
     }
 
@@ -501,6 +549,7 @@ export class GameEngine {
         missIndicator: this.missIndicator,
         particles: this.particles,
         isRecording: this.isRecording,
+        stageFormat: this.settings.stageFormat,
       },
       (c) => this.camera.apply(c)
     );
